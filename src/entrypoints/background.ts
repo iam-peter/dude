@@ -33,6 +33,11 @@ export default defineBackground(() => {
     if (d.reason === 'install') browser.tabs.create({ url: browser.runtime.getURL('/options.html#welcome') });
   });
 
+  // The plain history, one shortcut away.
+  browser.commands?.onCommand.addListener((command) => {
+    if (command === 'open-history') browser.tabs.create({ url: browser.runtime.getURL('/sessions.html?panel=history') });
+  });
+
   const extensionBase = browser.runtime.getURL('/');
   // Compiled out of normal builds entirely, together with the test site's address.
   const testRelay = (sender: Browser.runtime.MessageSender) => __DUDE_TEST_HOOKS__ && fromTestRelay(sender, true, `${SITE}/s1-control`);
@@ -79,6 +84,8 @@ export default defineBackground(() => {
         return reply(Promise.resolve(nav.takePendingFocus(msg.tabId)));
       case 'dude.searchDocs':
         return reply(service.searchDocs());
+      case 'dude.mark':
+        return reply(service.mark(msg.visitId, { starred: msg.starred, note: msg.note }));
       case 'dude.debug':
         return reply(service.debug());
       case 'dude.pause':

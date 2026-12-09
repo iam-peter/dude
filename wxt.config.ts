@@ -30,6 +30,7 @@ export default defineConfig({
     commands: {
       // G4: go to the page this one was reached from, whatever the native Back would do
       'semantic-back': { suggested_key: { default: 'Alt+Shift+Up' }, description: 'Go to the page you came here from (semantic back)' },
+      'open-history': { suggested_key: { default: 'Alt+Shift+H' }, description: "Open dude's history" },
     },
     // E7: Chrome's history, read only when the user starts an import in the settings.
     ...(browser !== 'firefox' && { optional_permissions: ['history'] }),

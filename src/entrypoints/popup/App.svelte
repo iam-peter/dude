@@ -51,6 +51,10 @@
     browser.tabs.create({ url });
     window.close();
   }
+  function showHistory() {
+    browser.tabs.create({ url: browser.runtime.getURL('/sessions.html?panel=history') });
+    window.close();
+  }
   const meta = (v: Visit, i: number) =>
     [shortUrl(v.url), v.searchQuery && `search “${v.searchQuery}”`, i > 0 && v.anchorText && `via “${v.anchorText}”`].filter(Boolean).join(' · ');
 
@@ -91,6 +95,7 @@
   <footer>
     <button class="primary" onclick={showTree}>Show tree</button>
     <button onclick={showSessions}>All sessions</button>
+    <button onclick={showHistory} title="Every page of every tab by time (Alt+Shift+H)">History</button>
   </footer>
 </main>
 

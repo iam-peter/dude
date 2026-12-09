@@ -66,3 +66,33 @@ export function spacedMarks(days: DayMark[], total: number, minGap: number): { l
   }
   return out;
 }
+
+/** One card of the history: a page, or several visits of the same page in a row. */
+export interface Entry<D> {
+  /** The latest of them. */
+  doc: D;
+  all: D[];
+  dwellMs: number;
+  starred: boolean;
+}
+
+/**
+ * Reloads and going back and forth between two tabs of the same page shouldn't fill the
+ * history: visits of one address that follow each other become one entry. `docs` newest
+ * first; `pageOf` names the page (the address without its fragment).
+ */
+export function collapseRepeats<D extends { dwellMs?: number; starred?: boolean }>(docs: D[], pageOf: (d: D) => string): Entry<D>[] {
+  const out: Entry<D>[] = [];
+  let page: string | undefined;
+  for (const d of docs) {
+    const p = pageOf(d);
+    const last = out.at(-1);
+    if (last && p === page) {
+      last.all.push(d);
+      last.dwellMs += d.dwellMs ?? 0;
+      last.starred ||= !!d.starred;
+    } else out.push({ doc: d, all: [d], dwellMs: d.dwellMs ?? 0, starred: !!d.starred });
+    page = p;
+  }
+  return out;
+}

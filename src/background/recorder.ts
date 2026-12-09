@@ -94,9 +94,12 @@ export function installRecorder(service: Service, settings: LiveSettings) {
         continue;
       }
       const id = await resolve(tab.id);
-      wake.push({ tabId: tab.id, windowId: tab.windowId ?? -1, index: tab.index, url: tab.url, title: tab.title, tabValue: id?.value });
+      wake.push({ tabId: tab.id, windowId: tab.windowId ?? -1, index: tab.index, url: tab.url, title: tab.title, tabValue: id?.value, active: tab.active || undefined });
     }
-    return [{ type: 'recorder.wake', t, tabs: wake }];
+    // Which page is being looked at right now: without it the clock would only start at
+    // the next tab or window switch.
+    const focused = await browser.windows.getLastFocused().catch(() => undefined);
+    return [{ type: 'recorder.wake', t, tabs: wake, focusedWindowId: focused ? (focused.focused && focused.id !== undefined ? focused.id : -1) : undefined }];
   });
   snapshot();
 

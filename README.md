@@ -160,11 +160,27 @@ npm run dev:firefox
   page text, search terms and link texts, filterable by time, domain and tab family. Each
   hit shows the pages that led to it, across tabs too. **Wall** shows every screenshot,
   newest first.
-- **History** (sessions app) is the plain history: every page of every tab in one line,
-  newest first, with the screenshots as a row of cards to flip through and the list by
-  day below. Scrub with the slider, the mouse wheel, a drag or ← and → (Shift jumps a
-  day); Enter or a double-click opens the page, **Show in its tab** goes to its graph.
-  The time, domain and tab filters apply, and with a search running it shows the hits.
+- **History** (sessions app; also the popup's **History** button and Alt+Shift+H) is the
+  plain history: every page of every tab in one line, newest first, with the screenshots
+  as a row of cards to flip through and the list by day below. Scrub with the slider,
+  the mouse wheel, a drag or ← and → (Shift jumps a day), or pick a day in the calendar;
+  Enter or a double-click opens the page, **Show in its tab** goes to its graph and
+  **Timeline** to the time it was looked at. Visits of the same page in a row are one
+  card. Hover a row of the list for its screenshot. The time, domain and tab filters
+  apply; with a search running it shows the hits, with the matching excerpt on the card.
+- **Timeline** shows what was looked at, when, in which tab and for how long: one day at
+  a time, a lane per tab, a bar for every stretch a page was in front (the active tab of
+  the focused window). The wheel zooms, a drag moves, ← and → step through the
+  stretches. Below are the day's sites (click one to pick it out) and its pages by time.
+  A search or filter picks its pages out and fades the rest, which narrows down when and
+  where a page was read. The time counts while the page is in front, whether or not you
+  are at the keyboard.
+- **Most read** adds the pages up, per page or per site, by time looked at or by visits.
+- **Stars and notes:** star a page (History, details panel) and write a note on it in
+  the details panel. Notes are searched too; **★ starred** in the filters shows only
+  starred pages. Both are part of the log, so they survive a rebuild and travel with an
+  export, and are deleted with their page.
+- The sessions app opens on the panel it was last left on.
 - **Open with path** (details panel) reopens a page in a new tab by walking through the
   pages that led to it, so the tab's Back button works.
 - **Semantic back**: Alt+Shift+Up, or the ↑ link in the sidebar, goes to the page you came

@@ -184,10 +184,22 @@ export class Service {
         textId: v.text?.id,
         shotId: v.screenshots.at(-1)?.id,
         favIconUrl: v.favIconUrl,
+        dwellMs: v.dwellMs,
+        starred: v.starred,
+        note: v.note,
         inherited: !!v.inheritedFrom,
         };
       }),
     );
+  }
+
+  /** Star a visit or put a note on it (only the fields given change). */
+  mark(visitId: string, m: { starred?: boolean; note?: string }): Promise<boolean> {
+    return this.after(() => this.st.visits[visitId]).then((v) => {
+      if (!v) return false;
+      this.enqueue(() => [{ type: 'visit.mark', t: Date.now(), visitUrl: v.url, visitFirstAt: v.firstAt, starred: m.starred, note: m.note }]);
+      return this.after(() => true);
+    });
   }
 
   /** Stable reference of a visit for `tab.reopened` (G3). */

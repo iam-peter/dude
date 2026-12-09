@@ -33,7 +33,7 @@
     }
   });
 
-  const where: Record<string, string> = { title: 'title', url: 'address', query: 'search terms', anchor: 'link text', text: 'page text' };
+  const where: Record<string, string> = { title: 'title', url: 'address', query: 'search terms', anchor: 'link text', note: 'your note', text: 'page text' };
   const when = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 </script>
 

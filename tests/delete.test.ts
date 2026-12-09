@@ -31,6 +31,26 @@ describe('delete (SPEC §12)', () => {
     expect(JSON.stringify(kept)).not.toContain('localhost:8765/c');
   });
 
+  test('stars and notes: replayed from the log, and deleted with their page', () => {
+    const obs = observationsOf('chromium', 'branch');
+    const st0 = run(obs);
+    const mark = (path: string, note: string, starred = true): Observation => ({ type: 'visit.mark', t: obs.at(-1)!.t + 1, visitUrl: visitAt(st0, path).url, visitFirstAt: visitAt(st0, path).firstAt, starred, note });
+    const all = [...obs, mark('/c', 'secret note'), mark('/d', 'keep me')];
+    const before = run(all);
+    expect([visitAt(before, '/c').note, visitAt(before, '/c').starred, visitAt(before, '/d').note]).toEqual(['secret note', true, 'keep me']);
+    // unstar, and an empty note removes it
+    const cleared = run([...all, mark('/d', '', false)]);
+    expect([visitAt(cleared, '/d').note, visitAt(cleared, '/d').starred]).toEqual([undefined, undefined]);
+
+    const kept = all.map(deletion(before, { kind: 'visit', visitId: visitAt(before, '/c').id })).filter((o): o is Observation => o !== null);
+    expect(JSON.stringify(kept)).not.toContain('secret note');
+    expect(visitAt(run(kept), '/d').note).toBe('keep me');
+    const none = all.map(deletion(before, { kind: 'session', sessionId: visitAt(before, '/d').sessionId })).filter((o): o is Observation => o !== null);
+    expect(JSON.stringify(none)).not.toContain('keep me');
+    const ranged = all.map(deletion(before, { kind: 'range', from: 0, to: visitAt(before, '/d').firstAt + 1 })).filter((o): o is Observation => o !== null);
+    expect(ranged.some((o) => o.type === 'visit.mark')).toBe(false);
+  });
+
   test('a domain: every page of it, across tabs, and its URLs in the log', () => {
     const { kept, after } = del('chromium', 'cross-origin', () => ({ kind: 'domain', host: '127.0.0.1' }));
     expect(describeAll(after)).toBe(['s1 open', '  /a (jump) *'].join('\n'));

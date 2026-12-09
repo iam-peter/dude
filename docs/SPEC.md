@@ -287,8 +287,26 @@ not extracted.
    drag, arrow keys), with the list by day below. It takes the same filters as the wall,
    and shows the hits while a search runs. From a page, *Show in its tab* leads to its
    graph.
-6. **Settings:** exclusion list, retention and size cap, export/import, Chrome history
+   Visits of one page that follow each other are one card. A calendar with the pages
+   per day jumps to a day; the list shows a page's screenshot on hover; while a search
+   runs, the card carries the matching excerpt.
+6. **Timeline:** what was looked at, when, where and for how long. One day at a time, a
+   lane per tab, a bar for each stretch a page had the attention (the active tab of the
+   focused window, C1), with zoom and pan; below it the day's sites and pages by time. A
+   search or filter picks its pages out. The stretches are derived by replaying the log
+   (as playback does), so no extra data is stored. To start the clock without waiting
+   for the first tab or window switch, `recorder.wake` records the active tabs and the
+   focused window.
+7. **Most read:** pages or sites added up, by time looked at or by number of visits.
+8. **Stars and notes** on a visit, set in the details panel (the star also in the flat
+   history). They are `visit.mark` observations naming the visit by URL and first-visit
+   time, so they survive a rebuild, are exported with the log and are deleted with their
+   page (§12). Notes are indexed for search; a filter shows starred pages only.
+9. **Settings:** exclusion list, retention and size cap, export/import, Chrome history
    backfill.
+
+The app opens on the panel last used, unless a link names one. The popup and the
+`open-history` command (Alt+Shift+H) open the flat history.
 
 Light/dark follows the browser. UI text is English only (F10).
 

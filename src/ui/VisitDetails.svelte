@@ -11,6 +11,7 @@
   import { gunzip } from '@/background/imaging';
   import { ShotScope } from './shots';
   import { untrack } from 'svelte';
+  import { duration } from './format';
 
   interface Props {
     visits: Visit[]; // oldest first
@@ -19,12 +20,26 @@
     onOpenPath: (v: Visit) => void;
     onShowSession: (id: string) => void;
     onDelete: (v: Visit) => void;
+    /** Star the page or put a note on it. */
+    onMark: (v: Visit, m: { starred?: boolean; note?: string }) => void;
     /** In a narrow column beside the graph: screenshot above the facts. */
     side?: boolean;
   }
-  let { visits, children, onOpen, onOpenPath, onShowSession, onDelete, side = false }: Props = $props();
+  let { visits, children, onOpen, onOpenPath, onShowSession, onDelete, onMark, side = false }: Props = $props();
+
+  // The note is saved when the field is left; typing doesn't fight with reloads of the session.
+  let note = $state('');
+  let noteFor: string | undefined;
+  $effect(() => {
+    const id = visits.at(-1)?.id;
+    const stored = visits.at(-1)?.note ?? '';
+    if (id !== noteFor || document.activeElement?.id !== 'visit-note') note = stored;
+    noteFor = id;
+  });
+  const saveNote = () => note.trim() !== (v.note ?? '') && onMark(v, { note: note.trim() });
 
   const v = $derived(visits.at(-1)!);
+  const lookedAt = $derived(visits.reduce((n, x) => n + x.dwellMs, 0));
   const shots = $derived(visits.flatMap((x) => x.screenshots));
   let shown = $state<string | undefined>();
   let big = $state<string | undefined>();
@@ -99,11 +114,15 @@
   </div>
 
   <div class="facts">
-    <h2>{v.title || shortUrl(v.url)}</h2>
+    <h2>
+      <button class="star" class:on={v.starred} aria-pressed={!!v.starred} onclick={() => onMark(v, { starred: !v.starred })} title={v.starred ? 'Remove the star' : 'Star this page'}>{v.starred ? '★' : '☆'}</button>
+      {v.title || shortUrl(v.url)}
+    </h2>
     <a class="url" href={v.url} onclick={(e) => { e.preventDefault(); onOpen(v); }}>{v.url}</a>
     <dl>
       <dt>When</dt>
-      <dd>{time(v.firstAt)}{#if v.lastAt - v.firstAt > 60_000} – {time(v.lastAt)}{/if}{#if v.dwellMs > 1000} · looked at {Math.round(v.dwellMs / 1000)} s{/if}</dd>
+      <dd>{time(v.firstAt)}{#if v.lastAt - v.firstAt > 60_000} – {time(v.lastAt)}{/if}</dd>
+      {#if lookedAt >= 1000}<dt>Looked at</dt><dd>{duration(lookedAt)}{#if visits.length > 1} in {visits.length} visits{/if}</dd>{/if}
       <dt>How</dt>
       <dd>{how[v.transition] ?? v.transition}{#if v.inheritedFrom} (copied from the tab this one was duplicated from){/if}</dd>
       {#if v.anchorText}<dt>Link text</dt><dd>“{v.anchorText}”</dd>{/if}
@@ -114,6 +133,7 @@
       {#if v.fragments.length}<dt>Anchors</dt><dd>{v.fragments.map((f) => f.hash).join(' ')}</dd>{/if}
       {#if visits.length > 1}<dt>Visits</dt><dd>{visits.length}: {visits.map((x) => new Date(x.firstAt).toLocaleTimeString([], { timeStyle: 'short' })).join(', ')}</dd>{/if}
     </dl>
+    <textarea id="visit-note" class="note" rows="2" placeholder="Add a note (searchable)…" bind:value={note} onblur={saveNote} onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.currentTarget.blur()} aria-label="Note on this page"></textarea>
     {#if children.length}
       <h3>Opened from here</h3>
       {#each children as c (c.id)}
@@ -134,6 +154,36 @@
 </section>
 
 <style>
+  .star {
+    all: unset;
+    cursor: pointer;
+    font-size: 17px;
+    line-height: 1;
+    margin-right: 2px;
+    opacity: 0.6;
+  }
+  .star.on {
+    color: #e0a100;
+    opacity: 1;
+  }
+  .star:focus-visible {
+    outline: 2px solid #2f7de1;
+    border-radius: 3px;
+  }
+  .note {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 8px 0 0;
+    padding: 5px 7px;
+    font: inherit;
+    font-size: 12px;
+    resize: vertical;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+    background: Canvas;
+    color: CanvasText;
+  }
   .details {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);

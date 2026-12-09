@@ -47,6 +47,7 @@ export type Request =
   | { cmd: 'dude.semanticBack'; tabId: number }
   | { cmd: 'dude.pendingFocus'; tabId?: number }
   | { cmd: 'dude.searchDocs' }
+  | { cmd: 'dude.mark'; visitId: string; starred?: boolean; note?: string }
   | { cmd: 'dude.quickSearch'; q: string }
   | { cmd: 'dude.debug' }
   | { cmd: 'dude.describeSince'; since: number; media?: boolean }

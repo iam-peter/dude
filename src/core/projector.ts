@@ -101,6 +101,14 @@ export function apply(st: State, o: Observation): Set<string> {
     case 'tab.reopened':
       onReopened(ctx, o);
       break;
+    case 'visit.mark':
+      for (const v of Object.values(st.visits)) {
+        if (v.firstAt !== o.visitFirstAt || v.url !== o.visitUrl) continue;
+        if (o.starred !== undefined) v.starred = o.starred || undefined;
+        if (o.note !== undefined) v.note = o.note.trim() || undefined;
+        changed.add(v.sessionId);
+      }
+      break;
     case 'recorder.pause':
       onPause(ctx, o);
       break;
@@ -394,6 +402,13 @@ function onWake(ctx: Ctx, o: Extract<Observation, { type: 'recorder.wake' }>) {
     if (used.has(s.id) || s.tabId === undefined || alive.has(s.tabId)) continue;
     delete st.tabs[s.tabId];
     close(ctx, s, 'gone-at-wake');
+  }
+  // What is on screen now (logs from before this was recorded leave the focus as it was).
+  for (const w of o.tabs) if (w.active) st.focus.activeByWindow[w.windowId] = w.tabId;
+  if (o.focusedWindowId === -1) st.focus.unfocusedAt ??= o.t;
+  else if (o.focusedWindowId !== undefined) {
+    st.focus.windowId = o.focusedWindowId;
+    st.focus.unfocusedAt = undefined;
   }
 }
 

@@ -12,14 +12,28 @@
   import { shortUrl } from '@/core/describe';
   import { ShotScope } from './shots';
   import { dayLabel } from './session-list';
-  import { dayOf, historyRows, spacedMarks } from './history';
+  import { collapseRepeats, dayOf, historyRows, spacedMarks } from './history';
+  import { withoutHash } from '@/core/url';
+  import { snippet } from '@/search';
+  import { pageText } from './search-client';
+  import { dayKey, duration } from './format';
+  import DayPicker from './DayPicker.svelte';
+  import HoverPreview from './HoverPreview.svelte';
 
   interface Props {
-    docs: SearchDoc[]; // already filtered, newest first
+    visits: SearchDoc[]; // already filtered, newest first
+    /** With a search running: the words that matched, per visit (for the excerpt). */
+    terms?: Map<string, string[]>;
     onShow: (doc: SearchDoc) => void;
     onOpen: (doc: SearchDoc) => void;
+    onStar: (doc: SearchDoc, starred: boolean) => void;
+    onTimeline: (doc: SearchDoc) => void;
   }
-  let { docs, onShow, onOpen }: Props = $props();
+  let { visits, terms, onShow, onOpen, onStar, onTimeline }: Props = $props();
+
+  // Visits of the same page in a row are one card.
+  const entries = $derived(collapseRepeats(visits, (d) => withoutHash(d.url)));
+  const docs = $derived(entries.map((e) => e.doc));
 
   const ROW_H = 28;
   const PRELOAD = 6; // thumbnails loaded beyond the visible cards, for smooth scrubbing
@@ -33,6 +47,7 @@
   const clamp = (i: number) => Math.max(0, Math.min(n - 1, i));
   const at = $derived(clamp(Math.round(pos)));
   const cur = $derived<SearchDoc | undefined>(docs[at]);
+  const entry = $derived(entries[at]);
   const go = (i: number) => (pos = clamp(i));
 
   // New pages arrive at the front while this is open: stay on the page, not on the index.
@@ -41,7 +56,7 @@
   $effect(() => {
     const list = docs;
     untrack(() => {
-      const i = curId ? list.findIndex((d) => d.id === curId) : -1;
+      const i = curId ? entries.findIndex((e) => e.all.some((d) => d.id === curId)) : -1;
       pos = Math.max(0, i);
     });
   });
@@ -105,6 +120,26 @@
     }, 180);
     return () => clearTimeout(t);
   });
+  // The excerpt around the words searched for, on the current card.
+  let excerpt = $state<{ id: string; parts: { text: string; hit: boolean }[] }>();
+  function marked(text: string, words: string[]): { text: string; hit: boolean }[] {
+    const esc = words.filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!esc.length) return [{ text, hit: false }];
+    return text.split(new RegExp(`(${esc.join('|')})`, 'gi')).map((t, i) => ({ text: t, hit: i % 2 === 1 }));
+  }
+  $effect(() => {
+    const d = cur;
+    const words = d && terms?.get(d.id);
+    if (!d || !words?.length || !d.textId || dragging) return;
+    const t = setTimeout(() => {
+      pageText(d.textId!).then((text) => {
+        const s = text ? snippet(text, words, 220) : undefined;
+        if (s && cur?.id === d.id) excerpt = { id: d.id, parts: marked(s, words) };
+      });
+    }, 180);
+    return () => clearTimeout(t);
+  });
+
   const srcOf = (d: SearchDoc) => (d.shotId ? (big?.id === d.shotId ? big.url : urls[d.shotId]) : undefined);
 
   // ---------------------------------------------------------------- scrubbing
@@ -192,6 +227,14 @@
     if (top < st + ROW_H || top + 2 * ROW_H > st + view) listEl.scrollTop = Math.max(0, top - view / 2 + ROW_H / 2);
   });
 
+  let hover = $state<{ doc: SearchDoc; x: number; y: number }>();
+  const perDay = $derived.by(() => {
+    const m = new Map<string, number>();
+    for (const d of docs) m.set(dayKey(d.lastAt), (m.get(dayKey(d.lastAt)) ?? 0) + 1);
+    return m;
+  });
+  const pickDay = (key: string) => go(docs.findIndex((d) => dayKey(d.lastAt) === key));
+
   const hm = (t: number) => new Date(t).toLocaleTimeString([], { timeStyle: 'short' });
   const when = (t: number) => `${dayLabel(t)}, ${hm(t)}`;
 </script>
@@ -240,10 +283,20 @@
           <p>
             {#if cur.favIconUrl}<img class="fav" src={cur.favIconUrl} alt="" onerror={(e) => ((e.currentTarget as HTMLElement).style.display = 'none')} />{/if}
             <span class="url">{shortUrl(cur.url)}</span>
-            <span class="when">· {when(cur.lastAt)}</span>
+            <span class="when">
+              · {when(cur.lastAt)}
+              {#if entry.dwellMs >= 1000}· looked at {duration(entry.dwellMs)}{/if}
+              {#if entry.all.length > 1}· {entry.all.length} visits in a row{/if}
+            </span>
           </p>
+          {#if cur.note}<p class="note">✎ {cur.note}</p>{/if}
+          {#if excerpt?.id === cur.id}
+            <p class="excerpt">{#each excerpt.parts as part}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</p>
+          {/if}
         </div>
         <div class="cap-tools">
+          <button class="star" class:on={cur.starred} aria-pressed={!!cur.starred} onclick={() => onStar(cur, !cur.starred)} title={cur.starred ? 'Remove the star' : 'Star this page'}>{cur.starred ? '★' : '☆'}</button>
+          <button onclick={() => onTimeline(cur)} title="Show when this page was looked at, and for how long">Timeline</button>
           <button onclick={() => onOpen(cur)} title="Open this page in a new tab (Enter, or double-click the card)">Open</button>
           <button onclick={() => onShow(cur)} title="Show this page in the graph of its tab: how you got there and where you went on">Show in its tab</button>
         </div>
@@ -262,6 +315,7 @@
       </div>
       <button class="step" onclick={() => go(at + 1)} disabled={at === n - 1} aria-label="Older page" title="Older (→)">›</button>
       <span class="count">{(at + 1).toLocaleString()} of {n.toLocaleString()}</span>
+      <DayPicker counts={perDay} value={cur ? dayKey(cur.lastAt) : undefined} onPick={pickDay} align="right" />
     </div>
 
     <div class="list" bind:this={listEl} bind:clientHeight={listH} onscroll={() => (scrollTop = listEl!.scrollTop)}>
@@ -272,11 +326,23 @@
             <div class="day" style:top="{top}px">{r.label}<span>{r.count} page{r.count === 1 ? '' : 's'}</span></div>
           {:else}
             {@const d = docs[r.index]}
-            <button class="row" class:on={r.index === at} style:top="{top}px" onclick={() => go(r.index)} ondblclick={() => onOpen(d)} tabindex="-1">
+            {@const e = entries[r.index]}
+            <button
+              class="row"
+              class:on={r.index === at}
+              style:top="{top}px"
+              onclick={() => go(r.index)}
+              ondblclick={() => onOpen(d)}
+              tabindex="-1"
+              onpointermove={(ev) => (hover = r.index === at ? undefined : { doc: d, x: ev.clientX, y: ev.clientY })}
+              onpointerleave={() => (hover = undefined)}
+            >
               <span class="time">{hm(d.lastAt)}</span>
               {#if d.favIconUrl}<img class="fav" src={d.favIconUrl} alt="" loading="lazy" onerror={(e) => ((e.currentTarget as HTMLElement).style.visibility = 'hidden')} />{:else}<span class="fav"></span>{/if}
-              <span class="title">{d.title || shortUrl(d.url)}</span>
+              <span class="title">{#if e.starred}<span class="starred" title="Starred">★</span> {/if}{d.title || shortUrl(d.url)}{#if d.note} <span class="noted" title={d.note}>✎</span>{/if}</span>
+              {#if e.all.length > 1}<span class="times">{e.all.length}×</span>{/if}
               <span class="host">{d.host}</span>
+              <span class="dwell">{e.dwellMs >= 1000 ? duration(e.dwellMs) : ''}</span>
             </button>
           {/if}
         {/each}
@@ -284,6 +350,10 @@
     </div>
   {/if}
 </div>
+
+{#if hover}
+  <HoverPreview shotId={hover.doc.shotId} title={hover.doc.title || shortUrl(hover.doc.url)} lines={[shortUrl(hover.doc.url), when(hover.doc.lastAt)]} x={hover.x} y={hover.y} />
+{/if}
 
 <style>
   .hist {
@@ -431,6 +501,45 @@
     cursor: pointer;
   }
 
+  .cap .note,
+  .cap .excerpt {
+    display: block;
+    opacity: 0.85;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cap .note {
+    font-style: italic;
+  }
+  mark {
+    background: color-mix(in srgb, #f1c40f 55%, transparent);
+    color: inherit;
+    border-radius: 2px;
+  }
+  .cap-tools .star {
+    font-size: 15px;
+    line-height: 1;
+    padding: 3px 8px;
+  }
+  .cap-tools .star.on,
+  .starred {
+    color: #e0a100;
+  }
+  .noted {
+    opacity: 0.6;
+  }
+  .times,
+  .dwell {
+    flex: none;
+    font-size: 11.5px;
+    opacity: 0.6;
+    font-variant-numeric: tabular-nums;
+  }
+  .dwell {
+    width: 64px;
+    text-align: right;
+  }
   .scrub {
     flex: none;
     display: flex;
@@ -500,7 +609,7 @@
     font-size: 11.5px;
     line-height: 22px;
     opacity: 0.6;
-    min-width: 84px;
+    min-width: 76px;
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
@@ -576,7 +685,8 @@
   }
   .host {
     flex: none;
-    max-width: 30%;
+    width: 22%;
+    text-align: right;
     font-size: 11.5px;
     opacity: 0.6;
     overflow: hidden;

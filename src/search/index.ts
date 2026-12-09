@@ -18,6 +18,10 @@ export interface SearchDoc {
   textId?: string;
   shotId?: string; // latest screenshot
   favIconUrl?: string;
+  /** Time the page was looked at (in the active tab of the focused window). */
+  dwellMs?: number;
+  starred?: boolean;
+  note?: string;
   /** Copies in duplicated tabs (B13): kept for breadcrumbs, not indexed twice. */
   inherited: boolean;
   /** The root of a tab opened from another tab: `parentId` is the page in that other tab. */
@@ -34,7 +38,7 @@ export interface Hit {
   doc: SearchDoc;
   score: number;
   terms: string[];
-  /** Fields the query matched in (title, url, query, anchor, text). */
+  /** Fields the query matched in (title, url, query, anchor, note, text). */
   fields: string[];
 }
 
@@ -44,17 +48,17 @@ export interface Cached {
   sigs: Record<string, string>;
 }
 
-const VERSION = 1;
+const VERSION = 2; // 2: notes are indexed
 
 const tokenize = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 function options() {
   return {
     idField: 'id',
-    fields: ['title', 'url', 'query', 'anchor', 'text'],
+    fields: ['title', 'url', 'query', 'anchor', 'note', 'text'],
     tokenize,
     searchOptions: {
-      boost: { title: 3, query: 2.5, anchor: 2, url: 1.5, text: 1 },
+      boost: { title: 3, note: 3, query: 2.5, anchor: 2, url: 1.5, text: 1 },
       // Prefix-match only from three letters: "page b" must not match every word starting with b.
       prefix: (term: string) => term.length >= 3,
       fuzzy: (term: string) => (term.length >= 5 ? 0.15 : 0),
@@ -63,7 +67,7 @@ function options() {
   };
 }
 
-const signature = (d: SearchDoc) => [d.title, d.url, d.query, d.anchor, d.textId].join('\u0000');
+const signature = (d: SearchDoc) => [d.title, d.url, d.query, d.anchor, d.textId, d.note ?? ''].join('\u0000');
 
 export class SearchIndex {
   private ms = new MiniSearch<Record<string, string>>(options());
@@ -101,7 +105,7 @@ export class SearchIndex {
     for (const d of todo) {
       const text = d.textId ? ((await this.loadText(d.textId).catch(() => undefined)) ?? '') : '';
       if (this.ms.has(d.id)) this.ms.discard(d.id);
-      this.ms.add({ id: d.id, title: d.title ?? '', url: d.url, query: d.query ?? '', anchor: d.anchor ?? '', text });
+      this.ms.add({ id: d.id, title: d.title ?? '', url: d.url, query: d.query ?? '', anchor: d.anchor ?? '', note: d.note ?? '', text });
       this.sigs[d.id] = signature(d);
       onProgress?.(++done, todo.length);
     }

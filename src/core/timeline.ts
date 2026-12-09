@@ -8,6 +8,9 @@ import { createState, type State } from './model';
 import type { Observation } from './observations';
 import { apply } from './projector';
 
+/** Stretches on the same page this close together are one (every observation cuts them). */
+const SPAN_JOIN_MS = 1000;
+
 export type StepKind = 'visit' | 'move' | 'cursor' | 'focus';
 
 export interface Step {
@@ -18,8 +21,18 @@ export interface Step {
   dir?: 'back' | 'forward';
 }
 
+/** A stretch of time one page was looked at: in the active tab of the focused window. */
+export interface Span {
+  visitId: string;
+  sessionId: string;
+  from: number;
+  to: number;
+}
+
 export interface Timeline {
   steps: Step[];
+  /** In time order; they never overlap, since only one page has the focus. */
+  spans: Span[];
   st: State;
 }
 
@@ -36,9 +49,23 @@ export function buildTimeline(observations: Iterable<Observation>): Timeline {
   const known = new Set<string>();
   const last = new Map<string, { cursor?: string; moves: number }>();
   let focus: string | undefined;
+  const spans: Span[] = [];
 
   for (const o of observations) {
+    // The projector adds up the time a page was looked at; the difference each observation
+    // makes is one stretch of it.
+    const d = st.dwellFrom;
+    const before = d ? st.visits[d.visitId]?.dwellMs : undefined;
     const changed = apply(st, o);
+    if (d && before !== undefined) {
+      const added = (st.visits[d.visitId]?.dwellMs ?? 0) - before;
+      if (added > 0) {
+        const to = Math.min(d.t + added, o.t);
+        const prev = spans.at(-1);
+        if (prev && prev.visitId === d.visitId && d.t - prev.to < SPAN_JOIN_MS) prev.to = to;
+        else spans.push({ visitId: d.visitId, sessionId: '', from: d.t, to });
+      }
+    }
     for (const id of changed) {
       const s = st.sessions[id];
       if (!s) continue;
@@ -66,7 +93,8 @@ export function buildTimeline(observations: Iterable<Observation>): Timeline {
   const live = steps.filter((s) => st.sessions[s.sessionId] && (!s.visitId || st.visits[s.visitId]));
   // Imported history is logged long after it happened: order by when things happened.
   live.sort((a, b) => a.t - b.t);
-  return { steps: live, st };
+  for (const s of spans) s.sessionId = st.visits[s.visitId]?.sessionId ?? '';
+  return { steps: live, spans: spans.filter((s) => s.sessionId && s.to > s.from), st };
 }
 
 export type Scope = 'session' | 'family' | 'day';

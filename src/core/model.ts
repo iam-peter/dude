@@ -38,6 +38,9 @@ export interface Visit {
   excluded?: boolean;
   /** Same-URL pushState entries stacked on this visit (S1 #32). */
   samePushes: number;
+  /** Set by the user in the sessions app. */
+  starred?: boolean;
+  note?: string;
   createdBy: 'commit' | 'spa' | 'inherit' | 'wake' | 'unknown-back' | 'import';
 }
 

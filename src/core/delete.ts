@@ -24,6 +24,7 @@ function urlOf(o: Observation): string | undefined {
     case 'page.submit':
       return o.action;
     case 'tab.reopened':
+    case 'visit.mark':
       return o.visitUrl;
     default:
       return 'url' in o ? (o as { url?: string }).url : undefined;
@@ -68,6 +69,11 @@ const hostMatches = (url: string | undefined, host: string) => {
   }
 };
 
+/** Stars and notes go with their page, whenever they were set. */
+function withMarks(marked: (url: string, firstAt: number) => boolean, rest: Rewrite): Rewrite {
+  return (o) => (o.type === 'visit.mark' && marked(o.visitUrl, o.visitFirstAt) ? null : rest(o));
+}
+
 export function deletion(st: State, what: DeleteWhat): Rewrite {
   switch (what.kind) {
     case 'domain':
@@ -76,9 +82,12 @@ export function deletion(st: State, what: DeleteWhat): Rewrite {
         (it) => hostMatches(it.url, what.host),
       );
     case 'range':
-      return rewriteFor(
-        (_url, _tab, t) => t >= what.from && t < what.to,
-        (it) => it.at >= what.from && it.at < what.to,
+      return withMarks(
+        (_url, firstAt) => firstAt >= what.from && firstAt < what.to,
+        rewriteFor(
+          (_url, _tab, t) => t >= what.from && t < what.to,
+          (it) => it.at >= what.from && it.at < what.to,
+        ),
       );
     case 'session': {
       const s = st.sessions[what.sessionId];
@@ -87,7 +96,9 @@ export function deletion(st: State, what: DeleteWhat): Rewrite {
       const inSession = (tabId: number | undefined, t: number) =>
         tabId !== undefined && s.bindings.some((b) => b.tabId === tabId && t >= b.from - 1 && (b.to === undefined || t <= b.to));
       const urls = new Set(s.visitIds.map((id) => withoutHash(st.visits[id]?.url ?? '')));
+      const firsts = new Set(s.visitIds.map((id) => st.visits[id]?.firstAt));
       return (o) => {
+        if (o.type === 'visit.mark') return urls.has(withoutHash(o.visitUrl)) && firsts.has(o.visitFirstAt) ? null : o;
         // Tabs reopened from this session's pages lose that link.
         if (o.type === 'tab.reopened' && urls.has(withoutHash(o.visitUrl))) return null;
         return rewriteFor(
@@ -105,9 +116,12 @@ export function deletion(st: State, what: DeleteWhat): Rewrite {
       // The click (or intent) that led to the page comes before its first commit — up to the
       // 5 s the projector allows between the two.
       const mine = importedIn(st, (visitId) => visitId === v.id);
-      return rewriteFor(
-        (url, tabId, t) => !!url && urls.has(withoutHash(url)) && tabId !== undefined && tabs.includes(tabId) && t >= v.firstAt - 5000 && t <= v.lastAt + 60_000,
-        (it) => mine.has(it.id),
+      return withMarks(
+        (url, firstAt) => firstAt === v.firstAt && urls.has(withoutHash(url)),
+        rewriteFor(
+          (url, tabId, t) => !!url && urls.has(withoutHash(url)) && tabId !== undefined && tabs.includes(tabId) && t >= v.firstAt - 5000 && t <= v.lastAt + 60_000,
+          (it) => mine.has(it.id),
+        ),
       );
     }
   }

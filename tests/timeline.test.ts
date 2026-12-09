@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { buildTimeline, delayAfter, frameAt, scoped } from '@/core/timeline';
 import { shortUrl } from '@/core/describe';
 import { observationsOf } from './s1-fixtures';
+import type { Observation } from '@/core/observations';
 
 const story = (browser: string, scenario: string) => {
   const tl = buildTimeline(observationsOf(browser, scenario));
@@ -30,6 +31,28 @@ describe('playback timeline (SPEC §10)', () => {
     expect(lanes.length).toBe(3);
     expect(lanes[0]).toBe(src);
     expect(steps.every((s) => lanes.includes(s.sessionId))).toBe(true);
+  });
+
+  test('spans: the stretches a page was looked at add up to its dwell time', () => {
+    const U = (p: string) => `http://localhost:8765${p}`;
+    const commit = (t: number, tabId: number, path: string): Observation => ({ type: 'nav.committed', t, tabId, url: U(path), transitionType: 'typed', qualifiers: [] });
+    const tl = buildTimeline([
+      // the wake says which tab of which window is on screen
+      { type: 'recorder.wake', t: 0, tabs: [{ tabId: 1, windowId: 1, index: 0, url: U('/a'), active: true }, { tabId: 2, windowId: 1, index: 1, url: U('/x') }], focusedWindowId: 1 },
+      commit(10_000, 1, '/b'),
+      { type: 'tab.updated', t: 10_500, tabId: 1, url: U('/b'), title: 'B' }, // cuts the stretch, which is joined again
+      { type: 'tab.activated', t: 30_000, tabId: 2, windowId: 1 },
+      { type: 'window.focus', t: 40_000, windowId: -1 }, // away for a minute
+      { type: 'window.focus', t: 100_000, windowId: 1 },
+      { type: 'tab.activated', t: 105_000, tabId: 1, windowId: 1 },
+      commit(110_000, 1, '/c'),
+    ]);
+    const path = (id: string) => shortUrl(tl.st.visits[id].url);
+    expect(tl.spans.map((s) => `${path(s.visitId)} ${s.from / 1000}-${s.to / 1000}`)).toEqual(['/a 0-10', '/b 10-30', '/x 30-40', '/x 100-105', '/b 105-110']);
+    const sum = new Map<string, number>();
+    for (const s of tl.spans) sum.set(s.visitId, (sum.get(s.visitId) ?? 0) + s.to - s.from);
+    for (const v of Object.values(tl.st.visits)) expect(sum.get(v.id) ?? 0).toBe(v.dwellMs);
+    for (const s of tl.spans) expect(tl.st.visits[s.visitId].sessionId).toBe(s.sessionId);
   });
 
   test('frame: what is visible after a step', () => {

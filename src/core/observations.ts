@@ -22,7 +22,7 @@ export type Observation =
   | { type: 'page.click'; t: number; tabId: number; href: string; text: string; button: number; newTab: boolean }
   | { type: 'page.submit'; t: number; tabId: number; action: string; method: string }
   | { type: 'page.history'; t: number; tabId: number; kind: 'push' | 'replace'; url: string; lengthBefore: number; lengthAfter: number }
-  | { type: 'recorder.wake'; t: number; tabs: WakeTab[] }
+  | { type: 'recorder.wake'; t: number; tabs: WakeTab[]; focusedWindowId?: number }
   // Screenshots and page text (SPEC §7). Blobs live in IndexedDB under the id; the log only
   // says which page of which tab they belong to, so a replay attaches them correctly even
   // if visit ids change after a projector fix.
@@ -34,6 +34,9 @@ export type Observation =
   // A tab dude opened from a recorded visit (G3). The visit is named by URL and first-visit
   // time, which survive a rebuild; visit ids might not.
   | { type: 'tab.reopened'; t: number; tabId: number; visitUrl: string; visitFirstAt: number }
+  // A star or a note the user put on a visit. Named like `tab.reopened`, by URL and
+  // first-visit time. Only the fields present change; an empty note removes it.
+  | { type: 'visit.mark'; t: number; visitUrl: string; visitFirstAt: number; starred?: boolean; note?: string }
   // Recording paused or resumed (C5): for one tab, or for all when tabId is missing. While
   // paused the recorder logs no navigation; on resume the next page hangs under an
   // "unknown" edge, so the gap is visible.
@@ -58,6 +61,8 @@ export interface WakeTab {
   url?: string;
   title?: string;
   tabValue?: string;
+  /** The tab shown in its window (for the time a page was looked at). */
+  active?: boolean;
 }
 
 export type ObservationType = Observation['type'];

@@ -9,6 +9,8 @@
   import SearchResults from '@/ui/SearchResults.svelte';
   import ThumbWall from '@/ui/ThumbWall.svelte';
   import HistoryFlow from '@/ui/HistoryFlow.svelte';
+  import TimelineView from '@/ui/TimelineView.svelte';
+  import TopPages from '@/ui/TopPages.svelte';
   import Splitter from '@/ui/Splitter.svelte';
   import { groupCards, type GroupBy } from '@/ui/session-list';
   import FlowGraph from '@/ui/flow/FlowGraph.svelte';
@@ -42,13 +44,20 @@
   let host = $state('');
   let familyOnly = $state(false);
   let openOnly = $state(false);
-  type Panel = 'sessions' | 'history' | 'wall';
-  const PANELS: { id: Panel; label: string }[] = [
-    { id: 'sessions', label: 'Sessions' },
-    { id: 'history', label: 'History' },
-    { id: 'wall', label: 'Wall' },
+  type Panel = 'sessions' | 'history' | 'timeline' | 'top' | 'wall';
+  const PANELS: { id: Panel; label: string; title: string }[] = [
+    { id: 'sessions', label: 'Sessions', title: 'Every tab with its graph' },
+    { id: 'history', label: 'History', title: 'Every page by time, as screenshot cards' },
+    { id: 'timeline', label: 'Timeline', title: 'What was looked at when, and for how long' },
+    { id: 'top', label: 'Most read', title: 'Pages and sites by time and visits' },
+    { id: 'wall', label: 'Wall', title: 'Every screenshot' },
   ];
-  let panel = $state<Panel>(PANELS.find((p) => p.id === params.get('panel'))?.id ?? 'sessions');
+  // A link names the panel (or a session); otherwise the app opens where it was left.
+  const asPanel = (id: string | null) => PANELS.find((p) => p.id === id)?.id;
+  let panel = $state<Panel>(asPanel(params.get('panel')) ?? (params.get('session') ? undefined : asPanel(localStorage.getItem('dude.sessions.panel'))) ?? 'sessions');
+  $effect(() => localStorage.setItem('dude.sessions.panel', panel));
+  let starredOnly = $state(false);
+  let timelineAt = $state<{ t: number; url?: string }>();
 
   // Playback (SPEC §10)
   let playScope = $state<Scope | null>((params.get('play') as Scope | null) ?? null);
@@ -241,28 +250,59 @@
 
   // Every page of every tab, newest first, within the filters: the flat history, and
   // (those with a screenshot) the wall. With a search running, the history shows its hits.
+  const inFilters = (d: SearchDoc, h = host.trim().toLowerCase()) =>
+    !d.inherited && (since === undefined || d.lastAt >= since) && (!h || d.host.toLowerCase().includes(h)) && (!scopeIds || scopeIds.has(d.sessionId)) && (!starredOnly || !!d.starred);
   const browseDocs = $derived.by(() => {
     void docsRev;
-    if (!ix || panel === 'sessions') return [];
+    if (!ix || panel === 'sessions' || panel === 'timeline') return [];
     const h = host.trim().toLowerCase();
-    const pool = panel === 'history' && q.trim() ? hits.map((x) => x.doc) : [...ix.docs.values()];
-    return pool
-      .filter((d) => !d.inherited && (since === undefined || d.lastAt >= since) && (!h || d.host.toLowerCase().includes(h)) && (!scopeIds || scopeIds.has(d.sessionId)))
-      .sort((a, b) => b.lastAt - a.lastAt);
+    const pool = panel !== 'wall' && q.trim() ? shownHits.map((x) => x.doc) : [...ix.docs.values()];
+    return pool.filter((d) => inFilters(d, h)).sort((a, b) => b.lastAt - a.lastAt);
   });
+  const shownHits = $derived(starredOnly ? hits.filter((x) => x.doc.starred) : hits);
+  const hitTerms = $derived(q.trim() ? new Map(hits.map((x) => [x.doc.id, x.terms])) : undefined);
+
+  // Timeline: the replayed visits meet the live ones by address and first-visit time.
+  const visitKey = (v: { url: string; firstAt: number }) => `${v.firstAt}|${v.url}`;
+  const liveDocs = $derived.by(() => {
+    void docsRev;
+    return new Map(ix ? [...ix.docs.values()].filter((d) => !d.inherited).map((d) => [visitKey(d), d]) : []);
+  });
+  const filtering = $derived(!!q.trim() || !!host.trim() || !!scopeIds || starredOnly);
+  const hitIds = $derived(new Set(hits.map((x) => x.doc.id)));
+  const timelineMatch = $derived(
+    filtering ? (d: SearchDoc | undefined) => !!d && (!q.trim() || hitIds.has(d.id)) && inFilters({ ...d, lastAt: Infinity }) : undefined,
+  );
+  // Replayed anew whenever the timeline is opened, so it includes what happened since.
+  $effect(() => {
+    if (panel === 'timeline') untrack(() => !building && loadTimeline());
+  });
+  function showTimeline(d: SearchDoc) {
+    timelineAt = { t: d.lastAt, url: d.url };
+    panel = 'timeline';
+  }
+
+  async function mark(visitId: string, m: { starred?: boolean; note?: string }) {
+    await request({ cmd: 'dude.mark', visitId, ...m });
+    await loadSession();
+    if (ix) await resync().then(() => docsRev++);
+  }
   const wallDocs = $derived(panel === 'wall' ? browseDocs.filter((d) => d.shotId) : []);
   $effect(() => {
-    if (panel !== 'sessions') ensureIndex();
+    if (panel !== 'sessions' || starredOnly) ensureIndex();
   });
 
-  /** Replay the whole log into a timeline (fresh each time playback opens). */
-  async function play(scope: Scope) {
-    playScope = scope;
+  /** Replay the whole log into a timeline (fresh each time playback or the timeline opens). */
+  async function loadTimeline() {
     building = true;
     const obs: Observation[] = [];
     await replay(0, (_, o) => obs.push(o));
     tl = buildTimeline(obs);
     building = false;
+  }
+  function play(scope: Scope) {
+    playScope = scope;
+    return loadTimeline();
   }
   $effect(() => {
     if (playScope && !tl && !building) play(playScope);
@@ -371,6 +411,7 @@
       <input type="text" placeholder="domain" bind:value={host} aria-label="Domain" />
       <label title="Only the selected session and the tabs linked to it by 'opened from'"><input type="checkbox" bind:checked={familyOnly} disabled={!selectedId} /> this tab family</label>
       <label title="Only sessions whose tab is still open"><input type="checkbox" bind:checked={openOnly} onchange={loadList} /> open tabs</label>
+      <label title="Only the pages you starred (search, History, Most read, Wall; picked out in the Timeline)"><input type="checkbox" bind:checked={starredOnly} /> ★ starred</label>
       <select bind:value={groupBy} aria-label="Group sessions">
         <option value="day">by day</option>
         <option value="site">by site</option>
@@ -378,12 +419,12 @@
     </div>
     <div class="panels" role="tablist">
       {#each PANELS as p}
-        <button role="tab" aria-selected={panel === p.id} class:on={panel === p.id} onclick={() => (panel = p.id)}>{p.label}</button>
+        <button role="tab" aria-selected={panel === p.id} class:on={panel === p.id} title={p.title} onclick={() => ((panel = p.id), p.id === 'timeline' && (timelineAt = undefined))}>{p.label}</button>
       {/each}
     </div>
     {#if indexing}<p class="empty">Indexing page text… {indexing.total ? `${indexing.done}/${indexing.total}` : ''}</p>{/if}
     {#if q.trim()}
-      {#if ix}<SearchResults {hits} ancestors={(id) => ix!.ancestors(id)} {thumbs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{/if}
+      {#if ix}<SearchResults hits={shownHits} ancestors={(id) => ix!.ancestors(id)} {thumbs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{/if}
     {:else}
     {#each groups as group (group.label)}
       <h2 class:site={groupBy === 'site'}>{group.label}</h2>
@@ -416,7 +457,15 @@
       </div>
     {/if}
     {#if panel === 'history'}
-      {#if ix}<HistoryFlow docs={browseDocs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{:else}<p class="empty">Loading…</p>{/if}
+      {#if ix}<HistoryFlow visits={browseDocs} terms={hitTerms} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} onStar={(d, starred) => mark(d.id, { starred })} onTimeline={showTimeline} />{:else}<p class="empty">Loading…</p>{/if}
+    {:else if panel === 'top'}
+      {#if ix}<TopPages docs={browseDocs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{:else}<p class="empty">Loading…</p>{/if}
+    {:else if panel === 'timeline'}
+      {#if tl && ix}
+        {#key timelineAt}
+          <TimelineView {tl} docOf={(v) => liveDocs.get(visitKey(v))} matches={timelineMatch} at={timelineAt} onShow={showDoc} onOpen={(url, d) => open(url, d?.id)} />
+        {/key}
+      {:else}<p class="empty">Replaying the log…</p>{/if}
     {:else if panel === 'wall'}
       {#if ix}<ThumbWall docs={wallDocs} onShow={showDoc} />{:else}<p class="empty">Loading…</p>{/if}
     {:else if data && view}
@@ -480,6 +529,7 @@
           onOpenPath={openPath}
           onShowSession={select}
           onDelete={deleteVisit}
+          onMark={(v, m) => mark(v.id, m)}
         />
       {/if}
       </div>
@@ -738,7 +788,8 @@
     cursor: pointer;
     flex: 1;
     text-align: center;
-    padding: 3px 10px;
+    white-space: nowrap;
+    padding: 3px 4px;
     border-radius: 5px;
     font-size: 12px;
   }
