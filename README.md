@@ -186,8 +186,8 @@ npm run dev:firefox
   the focused window). The wheel zooms, a drag moves, ← and → step through the
   stretches. Below are the day's sites (click one to pick it out) and its pages by time.
   A search or filter picks its pages out and fades the rest, which narrows down when and
-  where a page was read. The time counts while the page is in front, whether or not you
-  are at the keyboard.
+  where a page was read. Time stops while the browser is closed, and while the computer
+  is locked or idle for 15 minutes.
 - **Most read** adds the pages up, per page or per site, by time looked at or by visits.
 - **Stars and notes:** star a page (History, details panel) and write a note on it in
   the details panel. Notes are searched too; **★ starred** in the filters shows only
