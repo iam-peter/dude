@@ -282,7 +282,12 @@ not extracted.
    lives in the sessions page, cached in IndexedDB and synced incrementally, so each page
    text is indexed once. The omnibox searches titles, URLs, search terms and link texts
    only, straight from the projection.
-5. **Settings:** exclusion list, retention and size cap, export/import, Chrome history
+5. **Flat history:** every visit of every tab in one line, newest first, as the browser's
+   own history lists them: a row of screenshot cards to scrub through (slider, wheel,
+   drag, arrow keys), with the list by day below. It takes the same filters as the wall,
+   and shows the hits while a search runs. From a page, *Show in its tab* leads to its
+   graph.
+6. **Settings:** exclusion list, retention and size cap, export/import, Chrome history
    backfill.
 
 Light/dark follows the browser. UI text is English only (F10).

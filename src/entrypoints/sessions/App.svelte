@@ -1,13 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  // Sessions app (SPEC §8.2): all recorded tab sessions by day, search (F8, F9) and the
-  // thumbnail wall; for the selected session its graph with screenshots and the details
-  // of the selected page.
+  // Sessions app (SPEC §8.2): all recorded tab sessions by day, search (F8, F9), the flat
+  // history and the thumbnail wall; for the selected session its graph with screenshots
+  // and the details of the selected page.
   import { request, type ChangedMessage, type SessionCard, type SessionPayload } from '@/background/protocol';
   import { buildView, foldRuns, type Row, type ViewMode } from '@/core/views';
   import VisitDetails from '@/ui/VisitDetails.svelte';
   import SearchResults from '@/ui/SearchResults.svelte';
   import ThumbWall from '@/ui/ThumbWall.svelte';
+  import HistoryFlow from '@/ui/HistoryFlow.svelte';
   import Splitter from '@/ui/Splitter.svelte';
   import { groupCards, type GroupBy } from '@/ui/session-list';
   import FlowGraph from '@/ui/flow/FlowGraph.svelte';
@@ -41,13 +42,20 @@
   let host = $state('');
   let familyOnly = $state(false);
   let openOnly = $state(false);
-  let panel = $state<'sessions' | 'wall'>(params.get('panel') === 'wall' ? 'wall' : 'sessions');
+  type Panel = 'sessions' | 'history' | 'wall';
+  const PANELS: { id: Panel; label: string }[] = [
+    { id: 'sessions', label: 'Sessions' },
+    { id: 'history', label: 'History' },
+    { id: 'wall', label: 'Wall' },
+  ];
+  let panel = $state<Panel>(PANELS.find((p) => p.id === params.get('panel'))?.id ?? 'sessions');
 
   // Playback (SPEC §10)
   let playScope = $state<Scope | null>((params.get('play') as Scope | null) ?? null);
   let tl = $state<Timeline | null>(null);
   let building = $state(false);
   let ix = $state<SearchIndex | null>(null);
+  let docsRev = $state(0); // the index's documents change in place: counts its re-syncs
   let indexing = $state<{ done: number; total: number } | null>(null);
   let hits = $state<Hit[]>([]);
   let pendingVisit: string | undefined;
@@ -231,15 +239,20 @@
     });
   });
 
-  const wallDocs = $derived.by(() => {
-    if (!ix || panel !== 'wall') return [];
+  // Every page of every tab, newest first, within the filters: the flat history, and
+  // (those with a screenshot) the wall. With a search running, the history shows its hits.
+  const browseDocs = $derived.by(() => {
+    void docsRev;
+    if (!ix || panel === 'sessions') return [];
     const h = host.trim().toLowerCase();
-    return [...ix.docs.values()]
-      .filter((d) => d.shotId && !d.inherited && (since === undefined || d.lastAt >= since) && (!h || d.host.toLowerCase().includes(h)) && (!scopeIds || scopeIds.has(d.sessionId)))
+    const pool = panel === 'history' && q.trim() ? hits.map((x) => x.doc) : [...ix.docs.values()];
+    return pool
+      .filter((d) => !d.inherited && (since === undefined || d.lastAt >= since) && (!h || d.host.toLowerCase().includes(h)) && (!scopeIds || scopeIds.has(d.sessionId)))
       .sort((a, b) => b.lastAt - a.lastAt);
   });
+  const wallDocs = $derived(panel === 'wall' ? browseDocs.filter((d) => d.shotId) : []);
   $effect(() => {
-    if (panel === 'wall') ensureIndex();
+    if (panel !== 'sessions') ensureIndex();
   });
 
   /** Replay the whole log into a timeline (fresh each time playback opens). */
@@ -307,7 +320,12 @@
       timer = setTimeout(() => {
         loadList();
         if (selectedId && m.sessionIds.includes(selectedId)) loadSession();
-        if (ix) resync().then(() => ix && q && (hits = ix.search(q, { since, host, sessionIds: scopeIds })));
+        if (ix) {
+          resync().then(() => {
+            docsRev++;
+            if (ix && q) hits = ix.search(q, { since, host, sessionIds: scopeIds });
+          });
+        }
       }, 300);
     };
     browser.runtime.onMessage.addListener(onMessage);
@@ -359,8 +377,9 @@
       </select>
     </div>
     <div class="panels" role="tablist">
-      <button role="tab" aria-selected={panel === 'sessions'} class:on={panel === 'sessions'} onclick={() => (panel = 'sessions')}>Sessions</button>
-      <button role="tab" aria-selected={panel === 'wall'} class:on={panel === 'wall'} onclick={() => (panel = 'wall')}>Wall</button>
+      {#each PANELS as p}
+        <button role="tab" aria-selected={panel === p.id} class:on={panel === p.id} onclick={() => (panel = p.id)}>{p.label}</button>
+      {/each}
     </div>
     {#if indexing}<p class="empty">Indexing page text… {indexing.total ? `${indexing.done}/${indexing.total}` : ''}</p>{/if}
     {#if q.trim()}
@@ -396,7 +415,9 @@
         {:else}Opening page {job.step} of {job.total}… <button class="link" onclick={cancelPath}>Cancel</button>{/if}
       </div>
     {/if}
-    {#if panel === 'wall'}
+    {#if panel === 'history'}
+      {#if ix}<HistoryFlow docs={browseDocs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{:else}<p class="empty">Loading…</p>{/if}
+    {:else if panel === 'wall'}
       {#if ix}<ThumbWall docs={wallDocs} onShow={showDoc} />{:else}<p class="empty">Loading…</p>{/if}
     {:else if data && view}
       <header class="head">

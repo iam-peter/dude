@@ -160,6 +160,11 @@ npm run dev:firefox
   page text, search terms and link texts, filterable by time, domain and tab family. Each
   hit shows the pages that led to it, across tabs too. **Wall** shows every screenshot,
   newest first.
+- **History** (sessions app) is the plain history: every page of every tab in one line,
+  newest first, with the screenshots as a row of cards to flip through and the list by
+  day below. Scrub with the slider, the mouse wheel, a drag or ← and → (Shift jumps a
+  day); Enter or a double-click opens the page, **Show in its tab** goes to its graph.
+  The time, domain and tab filters apply, and with a search running it shows the hits.
 - **Open with path** (details panel) reopens a page in a new tab by walking through the
   pages that led to it, so the tab's Back button works.
 - **Semantic back**: Alt+Shift+Up, or the ↑ link in the sidebar, goes to the page you came
