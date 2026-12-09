@@ -1,5 +1,6 @@
 // Screenshots for the README: a short research session on Wikipedia and MDN, then the
-// popup, the sessions app, search, the wall and playback (Chromium, headless, 2×).
+// popup, the sessions app, search, the wall, the history, the timeline, most read and
+// playback (Chromium, headless, 2×).
 //   node scripts/readme/screens.mjs [out-dir]    (needs npm run build:test and network)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -108,6 +109,30 @@ try {
   await app.goto(ext(`sessions.html?session=${session}&panel=wall`));
   await pause(2500);
   await shot(app, 'wall');
+  // The flat history, a few cards in, with one page starred.
+  await app.setViewportSize({ width: 1440, height: 760 });
+  await app.goto(ext('sessions.html?panel=history'));
+  await pause(2500);
+  for (let i = 0; i < 3; i++) await app.keyboard.press('ArrowRight');
+  await pause(600);
+  await app.click('.cap-tools .star');
+  await pause(1500);
+  await shot(app, 'history');
+  // The timeline, zoomed in on these few minutes, with the longest stretch selected.
+  await app.setViewportSize({ width: 1440, height: 640 });
+  await app.goto(ext('sessions.html?panel=timeline'));
+  await pause(3000);
+  for (let i = 0; i < 4; i++) await app.keyboard.press('+');
+  await pause(500);
+  const widest = await app.evaluate(() => [...document.querySelectorAll('.tlv .bar')].sort((x, y) => y.offsetWidth - x.offsetWidth)[0]?.dataset.k);
+  if (widest) await app.click(`.tlv .bar[data-k="${widest}"]`);
+  await app.mouse.move(700, 630); // off the bar, so its hover card doesn't cover the details
+  await pause(1000);
+  await shot(app, 'timeline');
+  await app.setViewportSize({ width: 1440, height: 400 });
+  await app.goto(ext('sessions.html?panel=top'));
+  await pause(2000);
+  await shot(app, 'most-read');
   await app.setViewportSize({ width: 1440, height: 480 });
   await app.goto(ext(`sessions.html?session=${session}&play=day`));
   await pause(2500);

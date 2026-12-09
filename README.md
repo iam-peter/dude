@@ -36,6 +36,19 @@ pages that led to each hit:
 
 ![Search for “memex” with the paths that led to each hit](docs/screenshots/search.png)
 
+**History** is the plain history, every page of every tab by time, with the screenshots
+as cards to flip through:
+
+![History: screenshot cards above the list of pages by day](docs/screenshots/history.png)
+
+The **Timeline** shows what was looked at, when, in which tab and for how long:
+
+![Timeline: a lane per tab, a bar for each stretch a page was in front](docs/screenshots/timeline.png)
+
+**Most read** adds the pages up, by time or by visits:
+
+![Most read: pages by the time they were looked at](docs/screenshots/most-read.png)
+
 **Playback** steps through a tab, its family or the whole day; the **Wall** shows every
 screenshot:
 
