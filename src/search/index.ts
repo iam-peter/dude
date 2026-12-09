@@ -49,6 +49,8 @@ export interface Cached {
 }
 
 const VERSION = 2; // 2: notes are indexed
+/** Page texts read and unpacked at the same time. */
+const BATCH = 32;
 
 const tokenize = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
@@ -88,8 +90,12 @@ export class SearchIndex {
     }
   }
 
-  /** Bring the index up to date with `docs`; returns how many documents were (re)indexed. */
-  async sync(docs: SearchDoc[], onProgress?: (done: number, total: number) => void): Promise<number> {
+  /**
+   * Bring the index up to date with `docs`; returns how many documents were (re)indexed.
+   * Texts are read a batch at a time; after each batch `checkpoint` may save a snapshot,
+   * which is consistent at that point, so a long first indexing survives being cut short.
+   */
+  async sync(docs: SearchDoc[], onProgress?: (done: number, total: number) => void, checkpoint?: () => Promise<unknown>): Promise<number> {
     this.docs.clear();
     for (const d of docs) this.docs.set(d.id, d);
     const wanted = docs.filter((d) => !d.inherited);
@@ -101,13 +107,17 @@ export class SearchIndex {
       }
     }
     const todo = wanted.filter((d) => this.sigs[d.id] !== signature(d));
-    let done = 0;
-    for (const d of todo) {
-      const text = d.textId ? ((await this.loadText(d.textId).catch(() => undefined)) ?? '') : '';
-      if (this.ms.has(d.id)) this.ms.discard(d.id);
-      this.ms.add({ id: d.id, title: d.title ?? '', url: d.url, query: d.query ?? '', anchor: d.anchor ?? '', note: d.note ?? '', text });
-      this.sigs[d.id] = signature(d);
-      onProgress?.(++done, todo.length);
+    for (let done = 0; done < todo.length; ) {
+      const batch = todo.slice(done, done + BATCH);
+      const texts = await Promise.all(batch.map((d) => (d.textId ? this.loadText(d.textId).catch(() => undefined) : undefined)));
+      batch.forEach((d, i) => {
+        if (this.ms.has(d.id)) this.ms.discard(d.id);
+        this.ms.add({ id: d.id, title: d.title ?? '', url: d.url, query: d.query ?? '', anchor: d.anchor ?? '', note: d.note ?? '', text: texts[i] ?? '' });
+        this.sigs[d.id] = signature(d);
+      });
+      done += batch.length;
+      onProgress?.(done, todo.length);
+      if (done < todo.length) await checkpoint?.();
     }
     return todo.length;
   }

@@ -27,10 +27,22 @@ export function searchIndex(onProgress?: (done: number, total: number) => void):
   return shared;
 }
 
+/** Every recorded visit: what the history, the timeline and the wall list (no index needed). */
+export const loadDocs = () => request<SearchDoc[]>({ cmd: 'dude.searchDocs' });
+
+/** While a long indexing runs, what is done so far is saved this often. */
+const SAVE_EVERY_MS = 20_000;
+
 async function resyncInto(ix: SearchIndex, onProgress?: (done: number, total: number) => void) {
-  const docs = await request<SearchDoc[]>({ cmd: 'dude.searchDocs' });
-  const changed = await ix.sync(docs, onProgress);
-  if (changed) await putMeta(CACHE_KEY, ix.snapshot()).catch(() => undefined);
+  const docs = await loadDocs();
+  const save = () => putMeta(CACHE_KEY, ix.snapshot()).catch(() => undefined);
+  let saved = Date.now();
+  const changed = await ix.sync(docs, onProgress, async () => {
+    if (Date.now() - saved < SAVE_EVERY_MS) return;
+    await save();
+    saved = Date.now();
+  });
+  if (changed) await save();
 }
 
 export function resync(): Promise<unknown> {

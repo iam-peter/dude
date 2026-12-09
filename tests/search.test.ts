@@ -56,6 +56,23 @@ describe('search index (F8)', () => {
     expect(ix.search('page b').map((h) => h.doc.id)).toEqual(['p']);
   });
 
+  test('a long indexing can be saved part-way: the snapshot holds what is done', async () => {
+    const many = Array.from({ length: 70 }, (_, i) => doc(`m${i}`, { title: `walrus ${i}` }));
+    const { ix } = index();
+    const saved: number[] = [];
+    let half: ReturnType<typeof ix.snapshot> | undefined;
+    await ix.sync(many, undefined, async () => {
+      half ??= ix.snapshot();
+      saved.push(Object.keys(ix.snapshot().sigs).length);
+    });
+    expect(saved).toEqual([32, 64]);
+    // restored from the part-way snapshot, only the rest is indexed
+    const again = index().ix;
+    again.restore(half);
+    expect(await again.sync(many)).toBe(38);
+    expect(again.search('walrus').length).toBe(70);
+  });
+
   test('breadcrumbs continue into the tab a page was opened from', async () => {
     const { ix } = index();
     await ix.sync([doc('x', { title: 'List' }), doc('y', { title: 'Item', sessionId: 's9', parentId: 'x', viaTab: true })]);

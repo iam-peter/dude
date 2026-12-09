@@ -15,7 +15,7 @@
   import { groupCards, type GroupBy } from '@/ui/session-list';
   import FlowGraph from '@/ui/flow/FlowGraph.svelte';
   import { ShotScope } from '@/ui/shots';
-  import { resync, searchIndex } from '@/ui/search-client';
+  import { loadDocs, resync, searchIndex } from '@/ui/search-client';
   import type { Hit, SearchDoc, SearchIndex } from '@/search';
   import type { Visit } from '@/core/model';
   import type { OpenPathProgress } from '@/background/navigate';
@@ -64,7 +64,14 @@
   let tl = $state<Timeline | null>(null);
   let building = $state(false);
   let ix = $state<SearchIndex | null>(null);
-  let docsRev = $state(0); // the index's documents change in place: counts its re-syncs
+  // Every recorded visit, for the history, the timeline, most read and the wall. They don't
+  // wait for the search index: indexing the page texts of a long history takes minutes.
+  let docs = $state.raw<SearchDoc[]>([]);
+  let docsLoaded = $state(false);
+  async function refreshDocs() {
+    docs = await loadDocs();
+    docsLoaded = true;
+  }
   let indexing = $state<{ done: number; total: number } | null>(null);
   let hits = $state<Hit[]>([]);
   let pendingVisit: string | undefined;
@@ -253,10 +260,9 @@
   const inFilters = (d: SearchDoc, h = host.trim().toLowerCase()) =>
     !d.inherited && (since === undefined || d.lastAt >= since) && (!h || d.host.toLowerCase().includes(h)) && (!scopeIds || scopeIds.has(d.sessionId)) && (!starredOnly || !!d.starred);
   const browseDocs = $derived.by(() => {
-    void docsRev;
-    if (!ix || panel === 'sessions' || panel === 'timeline') return [];
+    if (panel === 'sessions' || panel === 'timeline') return [];
     const h = host.trim().toLowerCase();
-    const pool = panel !== 'wall' && q.trim() ? shownHits.map((x) => x.doc) : [...ix.docs.values()];
+    const pool = panel !== 'wall' && q.trim() ? shownHits.map((x) => x.doc) : docs;
     return pool.filter((d) => inFilters(d, h)).sort((a, b) => b.lastAt - a.lastAt);
   });
   const shownHits = $derived(starredOnly ? hits.filter((x) => x.doc.starred) : hits);
@@ -264,10 +270,7 @@
 
   // Timeline: the replayed visits meet the live ones by address and first-visit time.
   const visitKey = (v: { url: string; firstAt: number }) => `${v.firstAt}|${v.url}`;
-  const liveDocs = $derived.by(() => {
-    void docsRev;
-    return new Map(ix ? [...ix.docs.values()].filter((d) => !d.inherited).map((d) => [visitKey(d), d]) : []);
-  });
+  const liveDocs = $derived(new Map(docs.filter((d) => !d.inherited).map((d) => [visitKey(d), d])));
   const filtering = $derived(!!q.trim() || !!host.trim() || !!scopeIds || starredOnly);
   const hitIds = $derived(new Set(hits.map((x) => x.doc.id)));
   const timelineMatch = $derived(
@@ -285,11 +288,12 @@
   async function mark(visitId: string, m: { starred?: boolean; note?: string }) {
     await request({ cmd: 'dude.mark', visitId, ...m });
     await loadSession();
-    if (ix) await resync().then(() => docsRev++);
+    if (docsLoaded) await refreshDocs();
+    if (ix) await resync();
   }
   const wallDocs = $derived(panel === 'wall' ? browseDocs.filter((d) => d.shotId) : []);
   $effect(() => {
-    if (panel !== 'sessions' || starredOnly) ensureIndex();
+    if (panel !== 'sessions' && !docsLoaded) untrack(refreshDocs);
   });
 
   /** Replay the whole log into a timeline (fresh each time playback or the timeline opens). */
@@ -360,9 +364,9 @@
       timer = setTimeout(() => {
         loadList();
         if (selectedId && m.sessionIds.includes(selectedId)) loadSession();
+        if (docsLoaded) refreshDocs();
         if (ix) {
           resync().then(() => {
-            docsRev++;
             if (ix && q) hits = ix.search(q, { since, host, sessionIds: scopeIds });
           });
         }
@@ -422,7 +426,7 @@
         <button role="tab" aria-selected={panel === p.id} class:on={panel === p.id} title={p.title} onclick={() => ((panel = p.id), p.id === 'timeline' && (timelineAt = undefined))}>{p.label}</button>
       {/each}
     </div>
-    {#if indexing}<p class="empty">Indexing page text… {indexing.total ? `${indexing.done}/${indexing.total}` : ''}</p>{/if}
+    {#if indexing}<p class="empty">Preparing the search: indexing page text… {indexing.total ? `${indexing.done.toLocaleString()} of ${indexing.total.toLocaleString()}` : ''}</p>{/if}
     {#if q.trim()}
       {#if ix}<SearchResults hits={shownHits} ancestors={(id) => ix!.ancestors(id)} {thumbs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{/if}
     {:else}
@@ -457,17 +461,17 @@
       </div>
     {/if}
     {#if panel === 'history'}
-      {#if ix}<HistoryFlow visits={browseDocs} terms={hitTerms} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} onStar={(d, starred) => mark(d.id, { starred })} onTimeline={showTimeline} />{:else}<p class="empty">Loading…</p>{/if}
+      {#if docsLoaded}<HistoryFlow visits={browseDocs} terms={hitTerms} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} onStar={(d, starred) => mark(d.id, { starred })} onTimeline={showTimeline} />{:else}<p class="empty">Loading…</p>{/if}
     {:else if panel === 'top'}
-      {#if ix}<TopPages docs={browseDocs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{:else}<p class="empty">Loading…</p>{/if}
+      {#if docsLoaded}<TopPages docs={browseDocs} onShow={showDoc} onOpen={(d) => open(d.url, d.id)} />{:else}<p class="empty">Loading…</p>{/if}
     {:else if panel === 'timeline'}
-      {#if tl && ix}
+      {#if tl && docsLoaded}
         {#key timelineAt}
           <TimelineView {tl} docOf={(v) => liveDocs.get(visitKey(v))} matches={timelineMatch} at={timelineAt} onShow={showDoc} onOpen={(url, d) => open(url, d?.id)} />
         {/key}
       {:else}<p class="empty">Replaying the log…</p>{/if}
     {:else if panel === 'wall'}
-      {#if ix}<ThumbWall docs={wallDocs} onShow={showDoc} />{:else}<p class="empty">Loading…</p>{/if}
+      {#if docsLoaded}<ThumbWall docs={wallDocs} onShow={showDoc} />{:else}<p class="empty">Loading…</p>{/if}
     {:else if data && view}
       <header class="head">
         <div>
