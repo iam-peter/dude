@@ -21,6 +21,16 @@
               "strict_min_version": "140.0"
             }
           }
+        },
+        {
+          "version": "0.1.4",
+          "update_link": "https://raw.githubusercontent.com/iam-peter/dude/updates/dude-0.1.4.xpi",
+          "update_hash": "sha256:706d55376bc85e65927189d1cbeedc885f8dadcf2deca881475f250bf7002730",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            }
+          }
         }
       ]
     }
