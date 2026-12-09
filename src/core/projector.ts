@@ -14,6 +14,12 @@ const SPA_DEBOUNCE_MS = 500; // B5
 const PROBE_MATCH_MS = 1000; // S1 #30
 const CLICK_MATCH_MS = 5000; // SPEC §6.2
 const UNFOCUS_DEBOUNCE_MS = 300; // S1 #27
+/**
+ * While the browser runs, the maintenance alarm logs `recorder.alive` (or wakes the
+ * background, which logs `recorder.wake`) every 10 minutes at the latest. A longer silence
+ * means the browser was closed or the computer asleep: no page was looked at then.
+ */
+export const SILENCE_MS = 15 * 60_000;
 const ADOPT_MS = 5000;
 export const MAX_SHOTS = 5; // D5
 
@@ -22,6 +28,7 @@ const JUMP_TRANSITIONS = new Set(['typed', 'generated', 'auto_bookmark', 'keywor
 export function apply(st: State, o: Observation): Set<string> {
   const changed = new Set<string>();
   tickDwell(st, o.t);
+  st.lastAt = Math.max(st.lastAt ?? o.t, o.t);
   const ctx: Ctx = { st, changed, t: o.t };
 
   switch (o.type) {
@@ -111,6 +118,9 @@ export function apply(st: State, o: Observation): Set<string> {
       break;
     case 'recorder.pause':
       onPause(ctx, o);
+      break;
+    case 'idle':
+      st.focus.idleAt = o.state === 'active' ? undefined : (st.focus.idleAt ?? o.t);
       break;
     case 'history.import':
       onHistoryImport(ctx, o);
@@ -410,6 +420,8 @@ function onWake(ctx: Ctx, o: Extract<Observation, { type: 'recorder.wake' }>) {
     st.focus.windowId = o.focusedWindowId;
     st.focus.unfocusedAt = undefined;
   }
+  // A new background knows nothing of an earlier idle state; the wake says what it is now.
+  st.focus.idleAt = o.idle ? (st.focus.idleAt ?? o.t) : undefined;
 }
 
 function onTabUpdated(ctx: Ctx, o: Extract<Observation, { type: 'tab.updated' }>) {
@@ -834,9 +846,12 @@ function currentVisit(st: State): string | undefined {
 function tickDwell(st: State, t: number) {
   const d = st.dwellFrom;
   if (!d) return;
+  // A silence means the browser was not running: the stretch ends at the last sign of life.
+  let end = st.lastAt !== undefined && t - st.lastAt > SILENCE_MS ? st.lastAt : t;
   // Focus passes through -1 on every window switch; only a longer gap counts as unfocused (S1 #27).
   const u = st.focus.unfocusedAt;
-  const end = u !== undefined && t - u >= UNFOCUS_DEBOUNCE_MS ? u : t;
+  if (u !== undefined && t - u >= UNFOCUS_DEBOUNCE_MS) end = Math.min(end, u);
+  if (st.focus.idleAt !== undefined) end = Math.min(end, st.focus.idleAt);
   const v = st.visits[d.visitId];
   if (v && end > d.t) v.dwellMs += end - d.t;
   st.dwellFrom = undefined;
@@ -845,6 +860,7 @@ function tickDwell(st: State, t: number) {
 function resumeDwell(st: State, t: number) {
   const u = st.focus.unfocusedAt;
   if (u !== undefined && t - u >= UNFOCUS_DEBOUNCE_MS) return;
+  if (st.focus.idleAt !== undefined) return;
   const id = currentVisit(st);
   if (id) st.dwellFrom = { visitId: id, t };
 }

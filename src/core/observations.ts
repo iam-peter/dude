@@ -22,7 +22,13 @@ export type Observation =
   | { type: 'page.click'; t: number; tabId: number; href: string; text: string; button: number; newTab: boolean }
   | { type: 'page.submit'; t: number; tabId: number; action: string; method: string }
   | { type: 'page.history'; t: number; tabId: number; kind: 'push' | 'replace'; url: string; lengthBefore: number; lengthAfter: number }
-  | { type: 'recorder.wake'; t: number; tabs: WakeTab[]; focusedWindowId?: number }
+  // `idle`: the system was already idle or locked when the background started.
+  | { type: 'recorder.wake'; t: number; tabs: WakeTab[]; focusedWindowId?: number; idle?: 'idle' | 'locked' }
+  // Heartbeat while the browser runs (maintenance alarm): proves the silence before it was
+  // not downtime, so the time a page was looked at keeps counting (C1).
+  | { type: 'recorder.alive'; t: number }
+  // The system went idle, got locked, or became active again (C1): no time counts while away.
+  | { type: 'idle'; t: number; state: 'active' | 'idle' | 'locked' }
   // Screenshots and page text (SPEC §7). Blobs live in IndexedDB under the id; the log only
   // says which page of which tab they belong to, so a replay attaches them correctly even
   // if visit ids change after a projector fix.
@@ -104,6 +110,8 @@ export function fromBrowserEvent(src: string, d: any, t: number): Observation[] 
       return [{ type: 'tab.attached', t, tabId: d.tabId, windowId: d.newWindowId, index: d.newPosition }];
     case 'windows.onFocusChanged':
       return [{ type: 'window.focus', t, windowId: d.windowId }];
+    case 'idle.onStateChanged':
+      return [{ type: 'idle', t, state: d.state }];
     case 'content.click': {
       const tabId = d.from?.tabId;
       if (tabId === undefined || d.from?.frameId) return [];

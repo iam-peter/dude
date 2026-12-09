@@ -55,6 +55,28 @@ describe('playback timeline (SPEC §10)', () => {
     for (const s of tl.spans) expect(tl.st.visits[s.visitId].sessionId).toBe(s.sessionId);
   });
 
+  test('spans: no time counts while the browser was closed or the user away', () => {
+    const U = (p: string) => `http://localhost:8765${p}`;
+    const H = 3_600_000;
+    const wake = (t: number, idle?: 'idle' | 'locked'): Observation => ({ type: 'recorder.wake', t, tabs: [{ tabId: 1, windowId: 1, index: 0, url: U('/a'), active: true }], focusedWindowId: 1, idle });
+    const tl = buildTimeline([
+      wake(0),
+      { type: 'recorder.alive', t: 600_000 }, // heartbeats keep a quiet page counting
+      { type: 'recorder.alive', t: 1_200_000 },
+      wake(6 * H), // browser closed after the last heartbeat, started again hours later
+      { type: 'idle', t: 6 * H + 60_000, state: 'locked' },
+      { type: 'recorder.alive', t: 6 * H + 600_000 },
+      { type: 'idle', t: 6 * H + 900_000, state: 'active' },
+      { type: 'tab.updated', t: 6 * H + 960_000, tabId: 1, url: U('/a'), title: 'A' },
+      wake(7 * H, 'locked'), // started while the screen is locked
+      { type: 'tab.updated', t: 7 * H + 60_000, tabId: 1, url: U('/a'), title: 'A' },
+    ]);
+    const secs = tl.spans.map((s) => [s.from / 1000, s.to / 1000]);
+    expect(secs).toEqual([[0, 1200], [6 * 3600, 6 * 3600 + 60], [6 * 3600 + 900, 6 * 3600 + 960]]);
+    const [v] = Object.values(tl.st.visits);
+    expect(v.dwellMs).toBe((1200 + 60 + 60) * 1000);
+  });
+
   test('frame: what is visible after a step', () => {
     const tl = buildTimeline(observationsOf('chromium', 'branch'));
     const { steps } = scoped(tl, 'session', tl.steps[0].sessionId);

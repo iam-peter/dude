@@ -15,7 +15,7 @@ export type DeleteWhat =
 /** null: drop the observation; an observation: keep that (possibly stripped) version. */
 export type Rewrite = (o: Observation) => Observation | null;
 
-const STRUCTURE = new Set<Observation['type']>(['tab.identity', 'tab.removed', 'tab.activated', 'tab.attached', 'window.focus', 'recorder.pause']);
+const STRUCTURE = new Set<Observation['type']>(['tab.identity', 'tab.removed', 'tab.activated', 'tab.attached', 'window.focus', 'recorder.pause', 'recorder.alive', 'idle']);
 
 function urlOf(o: Observation): string | undefined {
   switch (o.type) {

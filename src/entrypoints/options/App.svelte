@@ -134,6 +134,7 @@
       <li><b>Sessions</b> — to recognise a tab again after it was closed and restored, or after a browser restart.</li>
       <li><b>Storage</b> (unlimited) — screenshots need room; the size cap below keeps them in check.</li>
       <li><b>Alarms, context menu</b> — tidying up in the background; “Show where I came from” on right-click.</li>
+      <li><b>Idle</b> — whether you are away or the screen is locked, so that time doesn't count as looking at a page.</li>
     </ul>
     {#if hostAccess === false}
       <p class="warn">

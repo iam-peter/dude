@@ -13,6 +13,12 @@ import { tabValues } from '@/platform';
 import type { LiveSettings } from './settings';
 import type { Service } from './service';
 
+/**
+ * Without any input for this long the system counts as idle. Generous, so a video watched
+ * without touching anything still counts for a while; a locked screen counts at once.
+ */
+const IDLE_SECONDS = 15 * 60;
+
 /** What a pause stops (C5): navigation and page content. Tab structure keeps being logged. */
 const PAUSABLE = new Set<Observation['type']>([
   'nav.committed',
@@ -99,7 +105,9 @@ export function installRecorder(service: Service, settings: LiveSettings) {
     // Which page is being looked at right now: without it the clock would only start at
     // the next tab or window switch.
     const focused = await browser.windows.getLastFocused().catch(() => undefined);
-    return [{ type: 'recorder.wake', t, tabs: wake, focusedWindowId: focused ? (focused.focused && focused.id !== undefined ? focused.id : -1) : undefined }];
+    const state = await browser.idle?.queryState(IDLE_SECONDS).catch(() => 'active' as const);
+    const idle = state === 'idle' || state === 'locked' ? state : undefined;
+    return [{ type: 'recorder.wake', t, tabs: wake, focusedWindowId: focused ? (focused.focused && focused.id !== undefined ? focused.id : -1) : undefined, idle }];
   });
   snapshot();
 
@@ -190,6 +198,9 @@ export function installRecorder(service: Service, settings: LiveSettings) {
     identified.delete(tabId);
   });
   browser.windows.onFocusChanged.addListener((windowId) => record('windows.onFocusChanged', { windowId }));
+  // Away from the computer (C1): no time counts as looked at while idle or locked.
+  browser.idle?.setDetectionInterval(IDLE_SECONDS);
+  browser.idle?.onStateChanged.addListener((state) => record('idle.onStateChanged', { state }));
 
   // Page probes (probe.content.ts, history-probe.content.ts): clicks, submits, history calls.
   browser.runtime.onMessage.addListener((msg: { cmd?: string; kind?: string; data?: Record<string, unknown> }, sender) => {

@@ -34,7 +34,10 @@ export interface StorageReport {
 export function installMaintenance(service: Service, settings: LiveSettings) {
   browser.alarms.create(ALARM, { delayInMinutes: 1, periodInMinutes: 10 });
   browser.alarms.onAlarm.addListener((a) => {
-    if (a.name === ALARM) run(service, settings).catch((e) => console.warn('dude: maintenance failed', e));
+    if (a.name !== ALARM) return;
+    // Heartbeat for the time a page was looked at (projector SILENCE_MS).
+    service.enqueue(() => [{ type: 'recorder.alive', t: Date.now() }]);
+    run(service, settings).catch((e) => console.warn('dude: maintenance failed', e));
   });
 }
 

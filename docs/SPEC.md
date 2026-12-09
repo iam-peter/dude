@@ -169,7 +169,7 @@ between them. A tab opened with Ctrl+T has no parent.
 | `onReferenceFragmentUpdated` | Appended to `fragments` of the cursor, no node (B6) |
 | `onCompleted` | Update title and favicon. Schedule capture (§7.1) and text extraction (§7.2) |
 | `tabs.onUpdated` title/favicon | Update cursor visit |
-| `tabs.onActivated`, `windows.onFocusChanged` | Log `tab.activate` / `window.focus`. Dwell time is derived from these (C1); a focus of `-1` (no window) counts only after a few hundred ms, because every window switch passes through it (S1 #27). May trigger capture |
+| `tabs.onActivated`, `windows.onFocusChanged` | Log `tab.activate` / `window.focus`. Dwell time is derived from these (C1); a focus of `-1` (no window) counts only after a few hundred ms, because every window switch passes through it (S1 #27). No time counts while the system is idle or locked (`idle.onStateChanged`), nor across a silence longer than 15 min: the maintenance alarm logs a heartbeat every 10 min while the browser runs, so a longer gap means it was closed or asleep. May trigger capture |
 | `tabs.onCreated` + `onCreatedNavigationTarget` | New session with `spawnedFrom` (B9) |
 | `tabs.onRemoved` | `closedAt` set, lifecycle `closed` |
 | `tabs.onAttached/Detached` | Same session continues. Lifecycle `moved-window` (B10) |
@@ -412,7 +412,7 @@ storage/       Dexie over IndexedDB: events, sessions, visits, edges, blobs, tex
   read-only `imported` sessions, with trees built from `referringVisitId`. Firefox is
   skipped.
 - **Permissions** (H1): `webNavigation`, `tabs`, `storage`, `unlimitedStorage`,
-  `sessions`, `alarms`, `contextMenus`, `sidePanel` /
+  `sessions`, `alarms`, `contextMenus`, `idle`, `sidePanel` /
   `sidebar_action`, and host permission `<all_urls>`, required at install. A first-run
   page explains why each is needed. `history` (Chrome, read-only) is requested only when
   the user starts a backfill.

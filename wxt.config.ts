@@ -23,7 +23,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'dude',
     description: "Per-tab navigation graphs — an own history next to the browser's",
-    permissions: ['webNavigation', 'tabs', 'sessions', 'storage', 'unlimitedStorage', 'alarms', 'contextMenus'],
+    permissions: ['webNavigation', 'tabs', 'sessions', 'storage', 'unlimitedStorage', 'alarms', 'contextMenus', 'idle'],
     host_permissions: ['<all_urls>'],
     action: { default_title: 'dude — where did I come from?' }, // popup: entrypoints/popup
     omnibox: { keyword: 'h' }, // F3: "h <words>" searches the sessions

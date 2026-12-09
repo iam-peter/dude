@@ -100,7 +100,7 @@ export interface TabState {
 }
 
 /** Bump when the shape changes: older checkpoints are then ignored and the log replayed. */
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 
 export interface State {
   version: typeof STATE_VERSION;
@@ -110,11 +110,14 @@ export interface State {
   tabs: Record<number, TabState>;
   byValue: Record<string, string>;
   pendingTargets: Record<number, { sourceTabId: number; t: number }>;
-  focus: { windowId: number; unfocusedAt?: number; activeByWindow: Record<number, number> };
+  /** `idleAt`: since when the system has been idle or locked (no time is counted then). */
+  focus: { windowId: number; unfocusedAt?: number; idleAt?: number; activeByWindow: Record<number, number> };
   paused?: boolean;
   /** Chrome visitId → visit id of imported history (E7). */
   imported?: Record<string, string>;
   dwellFrom?: { visitId: string; t: number };
+  /** Time of the latest observation: a long silence after it means the browser was not running. */
+  lastAt?: number;
 }
 
 export function createState(): State {
